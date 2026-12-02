@@ -392,3 +392,19 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:8730/api/veri'
   Depo ayarlarından `Settings -> Pages -> Source: GitHub Actions` seçilmelidir.
 - Otomatik zamanlanmış cron (sabah ve akşam) veya GitHub arayüzünden manuel tetikleme
   ile `python panel.py dersler` çalıştırılarak ÖBS kontenjanları güncellenir.
+
+## Supabase Uyanık Tutma
+
+- Supabase ücretsiz planı 7 gün veritabanı etkinliği olmayan projeyi duraklatır.
+  `.github/workflows/supabase-keepalive.yml` her gün 04:23 UTC'de
+  `rpc/keepalive` çağırır; fonksiyon `public.keepalive` tablosundaki tek satırı
+  günceller (`son_ping`, `sayac`). Fonksiyon `supabase/keepalive.sql` ile
+  kurulur. Kurulmamışsa workflow uyarı verip `user_profiles` sorgusuna düşer;
+  anon yetkisiz olduğu için Postgres `42501` döner, bu da isteğin veritabanına
+  ulaştığını gösterir.
+- GitHub, public depolarda 60 gün commit olmazsa zamanlanmış workflow'ları
+  `disabled_inactivity` durumuna alır (Kasım 2026'da `deploy.yml` bu yüzden
+  durmuştu). Keep-alive işinin son adımı kendisini ve `deploy.yml`'i
+  `PUT /actions/workflows/<dosya>/enable` ile yeniden etkinleştirir.
+- İş kırmızı düşerse proje büyük ihtimalle duraklatılmıştır: Supabase
+  panelinden **Restore project** yapılır, ardından iş elle tetiklenir.

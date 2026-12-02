@@ -1,0 +1,84 @@
+name: Supabase Uyanik Tutma
+
+# Supabase ucretsiz plani 7 gun etkinlik olmayan projeyi duraklatir.
+# Bu is her gun veritabanina gercek bir istek atar.
+#
+# Ayrica GitHub, public depolarda 60 gun commit olmazsa zamanlanmis
+# workflow'lari kapatir ("disabled_inactivity"). Son adim bu workflow'u ve
+# deploy.yml'i API ile yeniden etkinlestirerek sayaci sifirlar.
+
+on:
+  schedule:
+    # Her gun 04:23 UTC (TSI 07:23)
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Supabase veritabanina istek at
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -u
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
+            echo "::error::SUPABASE_URL veya SUPABASE_PUBLISHABLE_KEY depo degiskeni tanimli degil."
+            exit 1
+          fi
+
+          istek() {
+            curl -sS --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 \
+              -o yanit.json -w '%{http_code}' "$@" || echo "000"
+          }
+
+          # 1) Tercih edilen yol: keepalive() RPC'si tek satirlik tabloya yazar.
+          kod=$(istek -X POST "$SUPABASE_URL/rest/v1/rpc/keepalive" \
+            -H "apikey: $SUPABASE_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          echo "RPC keepalive -> HTTP $kod: $(head -c 300 yanit.json)"
+          if [ "$kod" = "200" ]; then
+            echo "Veritabanina yazildi."
+            exit 0
+          fi
+
+          # 2) supabase/keepalive.sql henuz uygulanmadiysa: Postgres'e kadar
+          #    ulasan bir sorgu. anon rolunun tabloya yetkisi olmadigi icin
+          #    Postgres 42501 doner; bu, istegin veritabanina ulastigini gosterir.
+          if grep -q 'PGRST202' yanit.json; then
+            echo "::warning::keepalive() fonksiyonu yok; supabase/keepalive.sql dosyasini SQL Editor'da calistirin. Yedek sorguya geciliyor."
+            kod=$(istek "$SUPABASE_URL/rest/v1/user_profiles?select=user_id&limit=1" \
+              -H "apikey: $SUPABASE_KEY")
+            echo "Yedek sorgu -> HTTP $kod: $(head -c 300 yanit.json)"
+            if [ "$kod" = "200" ] || grep -q '"42501"' yanit.json; then
+              echo "Istek veritabanina ulasti."
+              exit 0
+            fi
+          fi
+
+          echo "::error::Supabase yanit vermedi (HTTP $kod). Proje duraklatilmis olabilir; panelden 'Restore project' yapin."
+          exit 1
+
+      - name: Zamanlanmis workflow'lari etkin tut
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wf in supabase-keepalive.yml deploy.yml; do
+            if gh api -X PUT "repos/${{ github.repository }}/actions/workflows/$wf/enable" --silent; then
+              echo "$wf etkin."
+            else
+              echo "::warning::$wf yeniden etkinlestirilemedi."
+            fi
+          done
