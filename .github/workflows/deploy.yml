@@ -34,7 +34,7 @@ jobs:
   build-and-deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Depoyu Klonla
@@ -84,6 +84,19 @@ jobs:
         with:
           path: dist
 
+      # deploy-pages bazen az once yuklenen paketi GitHub API'sinde hemen
+      # goremiyor ("No artifacts named github-pages were found"). Bu gecici
+      # bir GitHub hatasi; ilk deneme duserse bekleyip bir kez daha dener.
       - name: GitHub Pages'e Dagit
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Dagitim basarisizsa bekle
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - name: GitHub Pages'e Dagit (yeniden deneme)
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

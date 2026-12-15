@@ -392,6 +392,11 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:8730/api/veri'
   Depo ayarlarından `Settings -> Pages -> Source: GitHub Actions` seçilmelidir.
 - Otomatik zamanlanmış cron (sabah ve akşam) veya GitHub arayüzünden manuel tetikleme
   ile `python panel.py dersler` çalıştırılarak ÖBS kontenjanları güncellenir.
+- `actions/deploy-pages` ara sıra (Ekim–Aralık 2026'da ~%3) az önce yüklenen
+  `github-pages` paketini API'de bulamıyor: `No artifacts named "github-pages"
+  were found`. Yükleme adımı başarılıdır; hata GitHub tarafında geçicidir. Bu
+  yüzden ilk dağıtım adımı `continue-on-error` ile çalışır, düşerse 30 sn
+  beklenip bir kez daha denenir. İkinci deneme de düşerse iş kırmızı olur.
 
 ## Supabase Uyanık Tutma
 
